@@ -13,6 +13,9 @@
   circles and squares count as the two cells they take.
 - Keys after a broken-off escape sequence or a stray byte are no longer lost or
   read as letters, and F1 to F5 on the bare Linux console no longer type A to E.
+- Wide characters keep the borders straight in the preview, the look window and
+  the writer, and where a window covers half of one. An accent in a text no
+  longer takes a cell of its own.
 
 ## 0.1.3 — 2026-08-05
 

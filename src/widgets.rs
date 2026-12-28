@@ -4,8 +4,7 @@
 //! caller decides what a row looks like and the widget only has to place it,
 //! keep the cursor in view, and mark what is ticked.
 
-use crate::term::{Block, CONTINUATION, Color, Frame, Modifier, Rect, Style, Widget};
-use crate::width;
+use crate::term::{Block, Color, Frame, Modifier, Rect, Style, Widget};
 
 /// A row is a sequence of coloured pieces laid side by side. The caller has
 /// already sized them; anything past the edge is cut.
@@ -94,42 +93,6 @@ pub fn scroll_to(offset: usize, cursor: usize, height: usize, len: usize) -> usi
     offset.min(len.saturating_sub(height.min(len)))
 }
 
-/// Draws text into one row, honouring how wide each character really is.
-///
-/// Wide characters claim the cell they spill into, combining marks hang on the
-/// character before them, and everything stops at the pane's edge.
-fn put(
-    frame: &mut Frame,
-    y: u16,
-    x: &mut u16,
-    used: &mut usize,
-    limit: usize,
-    text: &str,
-    style: Style,
-) {
-    for c in text.chars() {
-        let w = width::char_width(c);
-        if w == 0 {
-            // A mark with nothing to attach to would be invisible anyway.
-            if *x > 0 {
-                frame.add_combining(*x - 1, y, c);
-            }
-            continue;
-        }
-        if *used + w > limit {
-            break;
-        }
-        frame.set(*x, y, c, style);
-        *x += 1;
-        *used += 1;
-        if w == 2 {
-            frame.set(*x, y, CONTINUATION, style);
-            *x += 1;
-            *used += 1;
-        }
-    }
-}
-
 impl Widget for List {
     fn render(self, area: Rect, frame: &mut Frame) {
         let inner = match &self.block {
@@ -139,7 +102,7 @@ impl Widget for List {
         if inner.width == 0 || inner.height == 0 {
             return;
         }
-        let limit = inner.width as usize;
+        let end = inner.x + inner.width;
         let height = inner.height as usize;
         let last = self.rows.len().min(self.offset + height);
 
@@ -154,7 +117,9 @@ impl Widget for List {
             };
 
             let mut x = inner.x;
-            let mut used = 0;
+            let mut put = |text: &str, style: Style| {
+                x = frame.draw_text(x, y, end, text.chars().map(|c| (c, style)));
+            };
 
             if row.selectable {
                 let box_style = if row.selected {
@@ -163,20 +128,18 @@ impl Widget for List {
                     Style::new().fg(Color::DarkGray)
                 };
                 let glyph = if row.selected { "▣ " } else { "▢ " };
-                put(frame, y, &mut x, &mut used, limit, glyph, mark(box_style));
+                put(glyph, mark(box_style));
             } else {
-                put(frame, y, &mut x, &mut used, limit, "  ", mark(Style::new()));
+                put("  ", mark(Style::new()));
             }
 
             for (text, style) in &row.segments {
-                put(frame, y, &mut x, &mut used, limit, text, mark(*style));
+                put(text, mark(*style));
             }
 
             // Paint the rest so a reversed cursor spans the whole pane.
             if cursor_here && self.focused {
-                while used < limit {
-                    put(frame, y, &mut x, &mut used, limit, " ", mark(Style::new()));
-                }
+                put(&" ".repeat(inner.width as usize), mark(Style::new()));
             }
         }
     }

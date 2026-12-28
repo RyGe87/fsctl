@@ -362,27 +362,8 @@ impl Block {
         frame.set(left, bottom, '└', style);
         frame.set(right, bottom, '┘', style);
         if let Some(title) = &self.title {
-            // Titles carry file names, which are not all one cell wide: a wide
-            // character claims the cell it spills into, and a combining mark
-            // rides in the cell before it — else the whole border row shifts.
-            let mut x = left + 1;
-            for ch in title.chars() {
-                let w = crate::width::char_width(ch) as u16;
-                if w == 0 {
-                    if x > left + 1 {
-                        frame.add_combining(x - 1, top, ch);
-                    }
-                    continue;
-                }
-                if x + w > right {
-                    break;
-                }
-                frame.set(x, top, ch, style);
-                if w == 2 {
-                    frame.set(x + 1, top, CONTINUATION, style);
-                }
-                x += w;
-            }
+            let title = title.chars().map(|ch| (ch, style));
+            frame.draw_text(left + 1, top, right, title);
         }
         Rect {
             x: area.x + 1,
@@ -491,13 +472,11 @@ impl Widget for Paragraph<'_> {
                     }
                     rows.extend(wrapped);
                 }
-                None => rows.push(chars.into_iter().take(width).collect()),
+                None => rows.push(chars),
             }
         }
-        for (dy, row) in rows.iter().take(inner.height as usize).enumerate() {
-            for (dx, (ch, style)) in row.iter().take(width).enumerate() {
-                frame.set(inner.x + dx as u16, inner.y + dy as u16, *ch, *style);
-            }
+        for (y, row) in (inner.y..inner.y + inner.height).zip(rows) {
+            frame.draw_text(inner.x, y, inner.x + inner.width, row);
         }
     }
 }
@@ -622,24 +601,82 @@ impl Frame {
         if x >= self.width || y >= self.height {
             return;
         }
-        self.cells[usize::from(y) * usize::from(self.width) + usize::from(x)] = Cell {
+        let at = usize::from(y) * usize::from(self.width) + usize::from(x);
+        // Half a wide character cannot be shown: what loses one half to this
+        // cell loses the other as well.
+        if ch != CONTINUATION && x > 0 && self.cells[at].ch == CONTINUATION {
+            self.cells[at - 1].ch = ' ';
+            self.cells[at - 1].comb = None;
+        }
+        if x + 1 < self.width && self.cells[at + 1].ch == CONTINUATION {
+            self.cells[at + 1].ch = ' ';
+        }
+        self.cells[at] = Cell {
             ch: visible(ch),
             comb: None,
             style,
         };
     }
 
-    /// Hangs a combining mark on the character already in this cell.
-    pub fn add_combining(&mut self, x: u16, y: u16, mark: char) {
-        if x >= self.width || y >= self.height {
-            return;
+    /// Draws text into one row, from `x` up to `end`, honouring how wide each
+    /// character really is. Gives back where the next one would go.
+    ///
+    /// Text is whatever a name or a file holds: a wide character claims the
+    /// cell it spills into, and a mark rides in the cell of the character
+    /// before it — else everything after them, the border included, shifts.
+    pub fn draw_text(
+        &mut self,
+        x: u16,
+        y: u16,
+        end: u16,
+        text: impl IntoIterator<Item = (char, Style)>,
+    ) -> u16 {
+        let end = end.min(self.width);
+        if y >= self.height {
+            return x;
         }
-        let cell = &mut self.cells[usize::from(y) * usize::from(self.width) + usize::from(x)];
-        // Only the first mark is kept: a cell is one glyph, and file names
-        // stacking two accents on one letter are not worth a Vec per cell.
-        if cell.comb.is_none() {
-            cell.comb = Some(mark);
+        let mut x = x;
+        // The cell of the last character drawn, for the marks that follow it.
+        let mut last: Option<u16> = None;
+        for (ch, style) in text {
+            let w = crate::width::char_width(ch) as u16;
+            if w > 0 {
+                if x + w > end {
+                    break;
+                }
+                self.set(x, y, ch, style);
+                if w == 2 {
+                    self.set(x + 1, y, CONTINUATION, style);
+                }
+                last = Some(x);
+                x += w;
+                continue;
+            }
+            // A mark with nothing to attach to would be invisible anyway.
+            let Some(at) = last else { continue };
+            let cell = &mut self.cells[usize::from(y) * usize::from(self.width) + usize::from(at)];
+            // They share the cell, so a caret on the mark shows on both.
+            cell.style = cell.style.patched_with(style);
+            // Only the first mark is kept: a cell is one glyph, and file names
+            // stacking two accents on one letter are not worth a Vec per cell.
+            // A wide character keeps none: a joiner there would melt two emoji
+            // into one and take back the cells they were given.
+            if x != at + 1 || cell.comb.is_some() {
+                continue;
+            }
+            // The emoji selector widens the symbol before it. At the edge,
+            // where there is no second cell, the symbol stays its narrow self.
+            let widens = ch == '\u{FE0F}';
+            if widens && x == end {
+                continue;
+            }
+            cell.comb = Some(ch);
+            if widens {
+                self.set(x, y, CONTINUATION, style);
+                x += 1;
+            }
         }
+        x
     }
 }
 
@@ -1449,5 +1486,68 @@ mod tests {
             assert!(!text.chars().any(char::is_control), "U+{:04X}", c as u32);
             assert_eq!(crate::width::str_width(&format!("a{c}b")), 3);
         }
+    }
+
+    /// Half a wide character is not a thing a terminal can show: whoever draws
+    /// over one half takes the other half away too, or the row shifts.
+    #[test]
+    fn drawing_over_half_a_wide_character_clears_the_other_half() {
+        let wide = || {
+            let mut frame = blank_frame(6, 1);
+            frame.render_widget(Paragraph::new(Line::from("漢字漢")), frame.area());
+            frame
+        };
+        let mut frame = wide();
+        frame.set(3, 0, 'x', Style::new());
+        assert_eq!(row_text(&frame, 0), "漢 x漢");
+        let mut frame = wide();
+        frame.set(2, 0, 'x', Style::new());
+        assert_eq!(row_text(&frame, 0), "漢x 漢");
+        // A window in the middle, the way every modal arrives.
+        let mut frame = wide();
+        let middle = Rect {
+            x: 1,
+            y: 0,
+            width: 4,
+            height: 1,
+        };
+        frame.render_widget(Clear, middle);
+        frame.render_widget(Paragraph::new(Line::from("字字")), middle);
+        assert_eq!(row_text(&frame, 0), " 字字 ");
+    }
+
+    /// A preview or the writer may hold any text, and the border on its right
+    /// has to stay where it is.
+    #[test]
+    fn paragraph_text_occupies_its_real_cells() {
+        let row = |text: &str| {
+            let mut frame = blank_frame(8, 3);
+            let paragraph = Paragraph::new(Line::from(text)).block(Block::bordered());
+            frame.render_widget(paragraph, frame.area());
+            row_text(&frame, 1)
+        };
+        assert_eq!(row("中文x"), "│中文x │");
+        assert_eq!(row("中文中文"), "│中文中│");
+        assert_eq!(row("a中文中文"), "│a中文 │");
+        assert_eq!(row("cafe\u{301}bar"), "│cafe\u{301}ba│");
+        assert_eq!(row("\u{301}ab"), "│ab    │");
+        assert_eq!(row("✂\u{fe0f}ab"), "│✂\u{fe0f}ab  │");
+        assert_eq!(row("abcde✂\u{fe0f}"), "│abcde✂│");
+    }
+
+    /// The writer's caret is a style on one character. On an accent it shows on
+    /// the letter the accent rides on, because that is the cell they share.
+    #[test]
+    fn a_caret_on_an_accent_stays_visible() {
+        let caret = Style::new().add_modifier(Modifier::REVERSED);
+        let line = Line::from(vec![
+            Span::raw("e"),
+            Span::styled("\u{301}", caret),
+            Span::raw("x"),
+        ]);
+        let mut frame = blank_frame(3, 1);
+        frame.render_widget(Paragraph::new(line), frame.area());
+        assert_eq!(frame.cells[0].style, caret);
+        assert_eq!(frame.cells[1].style, Style::new());
     }
 }
