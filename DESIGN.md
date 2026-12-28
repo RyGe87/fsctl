@@ -45,6 +45,8 @@ Five things were added here, all forced by what file names are like:
 - **Control characters become pictures.** A name or a log file may hold an
   escape sequence, and sent as it is it would clear the screen or worse.
   `Frame::set` draws `␛` instead; the file and the name stay what they are.
+  The characters that turn the reading direction show as `�` for the same
+  reason: a name must look like what it is.
 - **256-colour slots** (`Color::Indexed`), for the image thumbnails.
 
 ## The screen

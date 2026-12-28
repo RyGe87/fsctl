@@ -681,13 +681,15 @@ impl Frame {
 }
 
 /// The picture of a control character (`␛` for escape), and any other character
-/// as it is. The C1 range has no pictures and gets the replacement mark.
+/// as it is. The C1 range has no pictures and gets the replacement mark, and so
+/// do the characters that turn the reading direction: obeyed, they would show a
+/// name in another order than it has.
 fn visible(ch: char) -> char {
     match ch {
         CONTINUATION => ch,
         '\u{01}'..='\u{1f}' => char::from_u32(0x2400 + ch as u32).unwrap_or('\u{FFFD}'),
         '\u{7f}' => '␡',
-        '\u{80}'..='\u{9f}' => '\u{FFFD}',
+        '\u{80}'..='\u{9f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => '\u{FFFD}',
         _ => ch,
     }
 }
@@ -1549,5 +1551,18 @@ mod tests {
         frame.render_widget(Paragraph::new(line), frame.area());
         assert_eq!(frame.cells[0].style, caret);
         assert_eq!(frame.cells[1].style, Style::new());
+    }
+
+    /// `invoice<U+202E>fdp.exe` reads as `invoiceexe.pdf` when the terminal
+    /// obeys the override in it. A name must look like what it is.
+    #[test]
+    fn characters_that_turn_the_reading_direction_are_shown() {
+        for c in ('\u{202a}'..='\u{202e}').chain('\u{2066}'..='\u{2069}') {
+            let name = format!("a{c}b");
+            let mut frame = blank_frame(5, 1);
+            frame.render_widget(Paragraph::new(Line::from(name.clone())), frame.area());
+            assert_eq!(row_text(&frame, 0), "a\u{FFFD}b  ", "U+{:04X}", c as u32);
+            assert_eq!(crate::width::str_width(&name), 3);
+        }
     }
 }

@@ -16,6 +16,9 @@
 - Wide characters keep the borders straight in the preview, the look window and
   the writer, and where a window covers half of one. An accent in a text no
   longer takes a cell of its own.
+- The characters that turn the reading direction (U+202A–202E, U+2066–2069) show
+  as `�`. Obeyed, one of them makes a name that ends in `fdp.exe` look like one
+  that ends in `exe.pdf`.
 
 ## 0.1.3 — 2026-08-05
 
