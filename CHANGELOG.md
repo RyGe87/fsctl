@@ -22,6 +22,8 @@
 - The writer keeps Windows line endings (CRLF) when it saves; it used to turn
   them into LF without a word. In a file that mixes the two, the `\r` shows as
   `␍` and stays where it was.
+- The macOS binary is no longer notarized by Apple; the README says what that
+  means for a download. Checksums and build attestations stay.
 
 ## 0.1.3 — 2026-08-05
 

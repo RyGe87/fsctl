@@ -72,12 +72,14 @@ cargo install fsctl
 ```
 
 Prebuilt binaries are on the
-[releases page](https://github.com/RyGe87/fsctl/releases): macOS (universal,
-signed with a Developer ID and notarized by Apple, so it opens like any other
-program) and Linux (x86_64). `SHA256SUMS` lists every checksum, and
+[releases page](https://github.com/RyGe87/fsctl/releases): macOS (universal)
+and Linux (x86_64). `SHA256SUMS` lists every checksum, and
 `gh attestation verify <file> --owner RyGe87` proves a download was built from
-this repository by GitHub's own runners — Linux has no notary, so that is the
-honest equivalent.
+this repository by GitHub's own runners.
+
+From 0.1.4 on the macOS binary is not notarized by Apple. Homebrew and cargo do
+not mind, but macOS stops a copy that came through a browser. Verify it first,
+then run `xattr -d com.apple.quarantine fsctl`.
 
 To build the checkout you have in front of you, `cargo install --path .`; the
 binary lands in `~/.cargo/bin`, already on your path if Rust came from rustup.
