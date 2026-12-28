@@ -7,6 +7,10 @@
   A log full of colour codes no longer wipes the screen the moment the cursor
   lands on it. In the writer a tab now shows as `␉`, one cell wide. Only the
   drawing changed: the file, and a name you copy, keep every byte.
+- Long names with an emoji like ❤️ in them are cut to the room there is; they
+  used to push the type and size columns aside. Cutting the front of a path no
+  longer leaves a loose accent on the `…`, and ✅ ❌ ⭐ ⚡ and the coloured
+  circles and squares count as the two cells they take.
 
 ## 0.1.3 — 2026-08-05
 

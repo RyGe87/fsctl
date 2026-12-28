@@ -41,6 +41,11 @@ pub fn char_width(c: char) -> usize {
         (0x1F680, 0x1F6FF), // transport
         (0x1F900, 0x1F9FF), // supplemental symbols
         (0x1FA70, 0x1FAFF), // extended-A
+        (0x26A1, 0x26A1),   // ⚡
+        (0x2705, 0x2705),   // ✅
+        (0x274C, 0x274C),   // ❌
+        (0x2B50, 0x2B50),   // ⭐
+        (0x1F7E0, 0x1F7EB), // coloured circles and squares
         (0x20000, 0x2FFFD), // CJK extension B and beyond
     ];
     if ZERO.iter().any(|(lo, hi)| (*lo..=*hi).contains(&cp)) {
@@ -53,28 +58,31 @@ pub fn char_width(c: char) -> usize {
     }
 }
 
-/// Cells a string occupies.
+/// A string in the pieces a cut must leave whole: a character with the marks
+/// that ride on it, and the cells they take together.
 ///
 /// A variation selector after a symbol is what turns "✂" into an emoji, and
 /// with it the terminal switches to two cells — so the selector is not merely
 /// zero width, it widens what came before.
-pub fn str_width(s: &str) -> usize {
-    let mut total = 0;
-    let mut previous: Option<char> = None;
-    for c in s.chars() {
-        if c == '\u{FE0F}' {
-            if let Some(p) = previous
-                && char_width(p) == 1
-            {
-                total += 1;
-            }
-            previous = Some(c);
-            continue;
+fn glyphs(s: &str) -> impl Iterator<Item = (&str, usize)> {
+    let mut rest = s;
+    std::iter::from_fn(move || {
+        let first = rest.chars().next()?;
+        let after = &rest[first.len_utf8()..];
+        let marks = after.find(|c| char_width(c) != 0).unwrap_or(after.len());
+        let mut width = char_width(first);
+        if width == 1 && after.starts_with('\u{FE0F}') {
+            width = 2;
         }
-        total += char_width(c);
-        previous = Some(c);
-    }
-    total
+        let (glyph, next) = rest.split_at(first.len_utf8() + marks);
+        rest = next;
+        Some((glyph, width))
+    })
+}
+
+/// Cells a string occupies.
+pub fn str_width(s: &str) -> usize {
+    glyphs(s).map(|(_, w)| w).sum()
 }
 
 /// Cuts a string to at most `width` cells, marking the cut with an ellipsis.
@@ -90,12 +98,11 @@ pub fn truncate(s: &str, width: usize) -> String {
     }
     let mut out = String::new();
     let mut used = 0;
-    for c in s.chars() {
-        let w = char_width(c);
+    for (glyph, w) in glyphs(s) {
         if used + w > width - 1 {
             break;
         }
-        out.push(c);
+        out.push_str(glyph);
         used += w;
     }
     out.push('…');
@@ -113,18 +120,16 @@ pub fn truncate_start(s: &str, width: usize) -> String {
     if str_width(s) <= width {
         return s.to_string();
     }
-    let mut kept: Vec<char> = Vec::new();
+    let mut kept = "";
     let mut used = 1; // the ellipsis
-    for c in s.chars().rev() {
-        let w = char_width(c);
+    for (glyph, w) in glyphs(s).collect::<Vec<_>>().into_iter().rev() {
         if used + w > width {
             break;
         }
-        kept.push(c);
+        kept = &s[s.len() - kept.len() - glyph.len()..];
         used += w;
     }
-    kept.reverse();
-    format!("…{}", kept.into_iter().collect::<String>())
+    format!("…{kept}")
 }
 
 /// A window onto a line: skip `start` cells, then keep at most `width`.
@@ -138,16 +143,15 @@ pub fn window(s: &str, start: usize, width: usize) -> String {
     let mut skipped = 0;
     let mut out = String::new();
     let mut used = 0;
-    for c in s.chars() {
+    for (glyph, w) in glyphs(s) {
         if skipped < start {
-            skipped += char_width(c);
+            skipped += w;
             continue;
         }
-        let w = char_width(c);
         if used + w > width {
             break;
         }
-        out.push(c);
+        out.push_str(glyph);
         used += w;
     }
     out
@@ -166,4 +170,42 @@ pub fn fit_right(s: &str, width: usize) -> String {
     let out = truncate(s, width);
     let pad = width.saturating_sub(str_width(&out));
     format!("{}{}", " ".repeat(pad), out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "✂" with an emoji selector takes two cells, and a cut has to count it
+    /// that way too — or the columns after it slide.
+    #[test]
+    fn a_cut_counts_an_emoji_selector_with_its_symbol() {
+        let scissors = "✂\u{fe0f}✂\u{fe0f}✂\u{fe0f}✂\u{fe0f}";
+        assert_eq!(truncate(scissors, 4), "✂\u{fe0f}…");
+        assert_eq!(truncate_start(scissors, 4), "…✂\u{fe0f}");
+        assert_eq!(window(scissors, 2, 3), "✂\u{fe0f}");
+        for width in 0..10 {
+            assert_eq!(str_width(&fit(scissors, width)), width);
+            assert_eq!(str_width(&fit_right(scissors, width)), width);
+        }
+    }
+
+    /// macOS spells "é" as e plus accent. Losing the e takes the accent along;
+    /// left behind it would sit on the ellipsis.
+    #[test]
+    fn a_cut_never_leaves_an_accent_without_its_letter() {
+        assert_eq!(truncate_start("cafe\u{301}bar", 4), "…bar");
+        assert_eq!(truncate_start("cafe\u{301}bar", 5), "…e\u{301}bar");
+        assert_eq!(window("cafe\u{301}bar", 4, 9), "bar");
+        assert_eq!(truncate("cafe\u{301}bar", 5), "cafe\u{301}…");
+    }
+
+    #[test]
+    fn the_symbols_of_a_checklist_are_two_cells() {
+        for c in ['✅', '❌', '⭐', '⚡', '🟢', '🟥'] {
+            assert_eq!(char_width(c), 2, "{c}");
+        }
+        assert_eq!(str_width("⚡\u{fe0f}"), 2);
+        assert_eq!(char_width('✓'), 1);
+    }
 }
