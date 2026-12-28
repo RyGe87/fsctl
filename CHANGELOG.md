@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.4 — 2026-12-28
 
 - Control characters in a file name or in a file's contents are drawn (`␛`,
   `␍`, and `�` for the ones without a picture) instead of sent to the terminal.
