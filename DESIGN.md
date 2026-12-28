@@ -33,7 +33,7 @@ a ratatui-shaped API: `Color` `Style` `Span` `Line` `Text` `Rect` `Constraint`
 **Copied, not factored out** into a shared crate: two independent tools stay two
 independent tools. Improvements travel back by hand.
 
-Four things were added here, all forced by what file names are like:
+Five things were added here, all forced by what file names are like:
 
 - **A list widget** with cursor, ticks and scrolling (~150 lines). It serves the
   tree, the file pane, the archive listing and the destination picker.
@@ -42,6 +42,9 @@ Four things were added here, all forced by what file names are like:
 - **A combining mark per cell.** macOS stores names decomposed, so `café`
   arrives as five characters and the accent has to ride along in the same cell
   or the row shifts.
+- **Control characters become pictures.** A name or a log file may hold an
+  escape sequence, and sent as it is it would clear the screen or worse.
+  `Frame::set` draws `␛` instead; the file and the name stay what they are.
 - **256-colour slots** (`Color::Indexed`), for the image thumbnails.
 
 ## The screen

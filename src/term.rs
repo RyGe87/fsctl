@@ -615,12 +615,15 @@ impl Frame {
         widget.render(area, self);
     }
 
+    /// Every character on screen passes here, which is why control characters
+    /// stop here: names and file contents are not ours, and an escape sequence
+    /// in one of them must not reach the terminal.
     pub fn set(&mut self, x: u16, y: u16, ch: char, style: Style) {
         if x >= self.width || y >= self.height {
             return;
         }
         self.cells[usize::from(y) * usize::from(self.width) + usize::from(x)] = Cell {
-            ch,
+            ch: visible(ch),
             comb: None,
             style,
         };
@@ -637,6 +640,18 @@ impl Frame {
         if cell.comb.is_none() {
             cell.comb = Some(mark);
         }
+    }
+}
+
+/// The picture of a control character (`␛` for escape), and any other character
+/// as it is. The C1 range has no pictures and gets the replacement mark.
+fn visible(ch: char) -> char {
+    match ch {
+        CONTINUATION => ch,
+        '\u{01}'..='\u{1f}' => char::from_u32(0x2400 + ch as u32).unwrap_or('\u{FFFD}'),
+        '\u{7f}' => '␡',
+        '\u{80}'..='\u{9f}' => '\u{FFFD}',
+        _ => ch,
     }
 }
 
@@ -1329,5 +1344,66 @@ mod tests {
         assert_eq!(frame.cells[3].comb, Some('\u{0301}'));
         assert_eq!(frame.cells[4].ch, 'x');
         assert_eq!(frame.cells[11].ch, '┐');
+    }
+
+    fn blank_frame(width: u16, height: u16) -> Frame {
+        Frame {
+            width,
+            height,
+            cells: vec![BLANK; usize::from(width) * usize::from(height)],
+        }
+    }
+
+    fn row_text(frame: &Frame, y: u16) -> String {
+        let width = usize::from(frame.width);
+        frame.cells[usize::from(y) * width..][..width]
+            .iter()
+            .flat_map(|cell| [Some(cell.ch), cell.comb])
+            .flatten()
+            .filter(|c| *c != CONTINUATION)
+            .collect()
+    }
+
+    /// A file name or a log line may hold ESC[2J. On its way to the terminal it
+    /// must be a picture of those characters, never the command itself — and it
+    /// has to take the room it is drawn in, or the columns after it shift.
+    #[test]
+    fn control_characters_are_shown_and_never_sent() {
+        use crate::widgets::{List, Row};
+        let hostile = "a\u{1b}[2J\u{7}\r\u{7f}\u{9b}2Jé";
+        let shown = "a␛[2J␇␍␡\u{FFFD}2Jé";
+
+        let mut frame = blank_frame(20, 3);
+        let cell = crate::width::fit(hostile, 14);
+        let row = Row::new(vec![(cell, Style::new()), ("|".into(), Style::new())]);
+        frame.render_widget(List::new(vec![row]), frame.area());
+        assert_eq!(row_text(&frame, 0), format!("  {shown}  |   "));
+
+        let mut frame = blank_frame(20, 3);
+        let paragraph = Paragraph::new(Line::from(hostile)).block(Block::bordered().title(hostile));
+        frame.render_widget(paragraph, frame.area());
+        assert_eq!(row_text(&frame, 0), format!("┌{shown}──────┐"));
+        assert_eq!(row_text(&frame, 1), format!("│{shown}      │"));
+
+        let mut frame = blank_frame(20, 1);
+        frame.render_widget(Tabs::new(vec![Line::from(hostile)]), frame.area());
+        assert_eq!(row_text(&frame, 0), format!("{shown}        "));
+    }
+
+    #[test]
+    fn no_control_character_survives_any_way_into_a_cell() {
+        for c in (0..=0x9f)
+            .filter_map(char::from_u32)
+            .filter(|c| c.is_control())
+        {
+            if c == CONTINUATION {
+                continue;
+            }
+            let mut frame = blank_frame(4, 1);
+            frame.render_widget(Paragraph::new(Line::from(format!("a{c}b"))), frame.area());
+            let text = row_text(&frame, 0);
+            assert!(!text.chars().any(char::is_control), "U+{:04X}", c as u32);
+            assert_eq!(crate::width::str_width(&format!("a{c}b")), 3);
+        }
     }
 }

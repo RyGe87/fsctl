@@ -10,6 +10,8 @@
 //! wrong costs one cell of alignment, never correctness.
 
 /// Cells a single character occupies, ignoring what follows it.
+///
+/// A control character counts as one: `Frame::set` draws a picture in its place.
 pub fn char_width(c: char) -> usize {
     let cp = c as u32;
     // Combining marks and zero-width joiners ride along with the character
@@ -41,9 +43,6 @@ pub fn char_width(c: char) -> usize {
         (0x1FA70, 0x1FAFF), // extended-A
         (0x20000, 0x2FFFD), // CJK extension B and beyond
     ];
-    if c == '\t' || (cp < 0x20) {
-        return 0;
-    }
     if ZERO.iter().any(|(lo, hi)| (*lo..=*hi).contains(&cp)) {
         return 0;
     }

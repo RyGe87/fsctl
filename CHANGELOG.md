@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Control characters in a file name or in a file's contents are drawn (`␛`,
+  `␍`, and `�` for the ones without a picture) instead of sent to the terminal.
+  A log full of colour codes no longer wipes the screen the moment the cursor
+  lands on it. In the writer a tab now shows as `␉`, one cell wide. Only the
+  drawing changed: the file, and a name you copy, keep every byte.
+
 ## 0.1.3 — 2026-08-05
 
 - `e` writes from the look window too: the same file, without the detour
