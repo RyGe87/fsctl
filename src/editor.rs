@@ -31,6 +31,9 @@ pub struct Editor {
     /// Whether the file ended with a newline, so saving does not quietly add
     /// or drop one.
     trailing_newline: bool,
+    /// How the lines of this file end, so saving does not quietly turn a
+    /// Windows file into another one.
+    newline: &'static str,
 }
 
 impl Editor {
@@ -50,11 +53,21 @@ impl Editor {
             return Err("not a text file".to_string());
         }
         let text = String::from_utf8(bytes).map_err(|_| "not readable text".to_string())?;
-        let trailing_newline = text.ends_with('\n');
-        let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
-        if lines.is_empty() {
-            lines.push(String::new());
-        }
+        // Only a file that ends every line with CRLF is a Windows file. In a
+        // mixed one the \r stays in its line, where you can see it.
+        let breaks = text.matches('\n').count();
+        let newline = if breaks > 0 && text.matches("\r\n").count() == breaks {
+            "\r\n"
+        } else {
+            "\n"
+        };
+        let body = text.strip_suffix(newline);
+        let trailing_newline = body.is_some();
+        let lines = body
+            .unwrap_or(&text)
+            .split(newline)
+            .map(|l| l.to_string())
+            .collect();
         Ok(Editor {
             path: path.to_path_buf(),
             name: name.to_string(),
@@ -67,6 +80,7 @@ impl Editor {
             note: None,
             windowed: false,
             trailing_newline,
+            newline,
         })
     }
 
@@ -173,9 +187,9 @@ impl Editor {
     }
 
     pub fn text(&self) -> String {
-        let mut text = self.lines.join("\n");
+        let mut text = self.lines.join(self.newline);
         if self.trailing_newline {
-            text.push('\n');
+            text.push_str(self.newline);
         }
         text
     }
@@ -218,6 +232,7 @@ mod tests {
             note: None,
             windowed: false,
             trailing_newline: true,
+            newline: "\n",
         }
     }
 
@@ -258,5 +273,53 @@ mod tests {
         assert_eq!(e.text(), "one\ntwo");
         e.trailing_newline = true;
         assert_eq!(e.text(), "one\ntwo\n");
+    }
+
+    /// Opens these bytes, lets `edit` loose on them, and gives back what saving
+    /// left on disk.
+    fn saved(name: &str, bytes: &str, edit: impl FnOnce(&mut Editor)) -> String {
+        let name = format!("fsctl-writer-{}-{name}", std::process::id());
+        let path = std::env::temp_dir().join(&name);
+        std::fs::write(&path, bytes).unwrap();
+        let mut e = Editor::open(&path, &name).unwrap();
+        edit(&mut e);
+        e.save().unwrap();
+        let after = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        after
+    }
+
+    #[test]
+    fn saving_keeps_every_line_ending() {
+        for (i, text) in [
+            "",
+            "\n",
+            "\r\n",
+            "one",
+            "one\r\ntwo\r\n",
+            "one\r\ntwo",
+            "one\ntwo\r\n",
+            "one\r\ntwo\n",
+            "one\n\n",
+            "one\r\n\r\n",
+            "one\rtwo\n",
+            "one\r",
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert_eq!(saved(&format!("keep{i}"), text, |_| {}), *text);
+        }
+    }
+
+    #[test]
+    fn a_new_line_in_a_windows_file_ends_like_the_others() {
+        let after = saved("split", "one\r\ntwo\r\n", |e| {
+            assert_eq!(e.lines, vec!["one", "two"]);
+            e.col = 3;
+            e.split_line();
+            e.insert('x');
+        });
+        assert_eq!(after, "one\r\nx\r\ntwo\r\n");
     }
 }

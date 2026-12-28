@@ -166,7 +166,8 @@ The list above was the plan; these arrived by using the thing:
 - **A preview pane** under the listing, and three ways to divide the column.
   In half-and-half the pane does the full job and `e` writes inside it.
 - **A writer** (`e`), which saves by writing a neighbour and renaming it over
-  the original, keeping the mode and the trailing newline as they were.
+  the original, keeping the mode, the line endings and the trailing newline as
+  they were.
 - **Rename** (`R`), which was simply missing.
 - **Archives as trees**, in the pane and in a two-column window, including the
   folders that only a member's path implies.

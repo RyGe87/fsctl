@@ -19,6 +19,9 @@
 - The characters that turn the reading direction (U+202A–202E, U+2066–2069) show
   as `�`. Obeyed, one of them makes a name that ends in `fdp.exe` look like one
   that ends in `exe.pdf`.
+- The writer keeps Windows line endings (CRLF) when it saves; it used to turn
+  them into LF without a word. In a file that mixes the two, the `\r` shows as
+  `␍` and stays where it was.
 
 ## 0.1.3 — 2026-08-05
 
