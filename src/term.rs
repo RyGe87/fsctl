@@ -251,8 +251,10 @@ impl Layout {
         }
     }
 
-    /// Fixed lengths first; whatever remains is shared by the `Min`s, each
-    /// getting at least its minimum and an equal slice of the surplus.
+    /// Every part gets what it asks for, and whatever remains is shared by the
+    /// `Min`s in equal slices. When the area is too small for all of them the
+    /// parts are served in order: a `Min` keeps its minimum and the parts after
+    /// it, fixed lengths included, make do with what is left.
     pub fn split(self, area: Rect) -> Vec<Rect> {
         let total = if self.vertical {
             area.height
@@ -1378,6 +1380,18 @@ mod tests {
         assert_eq!(areas[1].height, 21);
         assert_eq!(areas[2].height, 2);
         assert_eq!(areas[2].y, 22);
+    }
+
+    #[test]
+    fn layout_serves_in_order_when_the_area_is_too_small() {
+        let areas = Layout::vertical(vec![Constraint::Min(3), Constraint::Length(1)]).split(Rect {
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 3,
+        });
+        assert_eq!(areas[0].height, 3);
+        assert_eq!(areas[1].height, 0);
     }
 
     #[test]
